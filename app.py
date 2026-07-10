@@ -29,18 +29,41 @@ st.set_page_config(
     layout="wide"
 )
 
-# CSS pour la galerie
+# CSS simple et propre pour l'interface
 st.markdown("""
 <style>
+    .stApp {
+        background: linear-gradient(180deg, #f7f8fa 0%, #ffffff 100%);
+    }
+
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 2rem;
+        max-width: 1100px;
+    }
+
+    h1, h2, h3 {
+        color: #1f2937;
+        font-weight: 700;
+    }
+
+    [data-testid="stMetric"] {
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        border-radius: 12px;
+        padding: 14px 16px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+    }
+
+    .stImage {
+        border-radius: 12px;
+    }
+
     .galerie-image {
-        border-radius: 10px;
-        border: 2px solid #ddd;
-        transition: transform 0.2s;
+        border-radius: 12px;
+        border: 1px solid #e5e7eb;
     }
-    .galerie-image:hover {
-        transform: scale(1.05);
-        border-color: #4CAF50;
-    }
+
     .diagnostic-sain {
         color: #2E7D32;
         font-weight: bold;
@@ -50,6 +73,19 @@ st.markdown("""
         color: #C62828;
         font-weight: bold;
         font-size: 14px;
+    }
+
+    .simple-card {
+        background: #ffffff;
+        border: 1px solid #e5e7eb;
+        border-radius: 14px;
+        padding: 16px;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.05);
+    }
+
+    .simple-divider {
+        border-top: 1px solid #e5e7eb;
+        margin: 1rem 0;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -215,131 +251,117 @@ def main():
     Interface Streamlit principale.
     """
     st.title("🌽 Diagnostic de la Rouille Polysora sur Maïs")
-    st.markdown("---")
-    
-    col_info1, col_info2, col_info3 = st.columns(3)
-    with col_info1:
-        st.metric("Type de culture", "Maïs", delta=None)
-    with col_info2:
-        st.metric("Maladie ciblée", "Rouille Polysora", delta=None)
-    with col_info3:
-        st.metric("Localisation", "Madagascar", delta=None)
-    
-    st.markdown("---")
-    
+
     modele, scaler, type_modele = charger_modele_et_scaler()
-    
-    if modele is None:
-        st.warning("Aucun modèle entraîné trouvé. L'application utilise un diagnostic automatique basé sur le pourcentage de rouille.")
-    else:
-        st.success(f"Modèle chargé avec succès ({type_modele})")
-    
-    # =========================================================================
-    # SECTION 1 : UPLOAD ET DIAGNOSTIC AUTOMATIQUE
-    # =========================================================================
-    st.header("📤 Upload et Diagnostic d'Image")
-    
-    col_info, col_upload = st.columns([2, 1])
-    with col_info:
-        st.info("Uploadez une feuille de maïs : le code détermine automatiquement si elle est saine ou malade.")
-    with col_upload:
+
+    with st.sidebar:
+
+        if modele is None:
+            st.warning("Aucun modèle trouvé")
+        else:
+            st.success(f"Modèle : {type_modele}")
+
+        st.markdown("### Upload")
         uploaded_file = st.file_uploader(
             "Image de feuille de maïs",
             type=["png", "jpg", "jpeg"],
-            help="Sélectionnez une photo de feuille de maïs",
+            help="Choisis une photo de feuille de maïs",
             key="diagnostic_uploader"
         )
-    
-    if uploaded_file is not None:
-        col_img, col_result = st.columns([1, 1])
-        
-        image_pil = Image.open(uploaded_file)
-        image_cv = cv2.cvtColor(np.array(image_pil), cv2.COLOR_RGB2BGR)
-        
-        with col_img:
-            st.subheader("Image chargée")
-            st.image(image_pil, caption=uploaded_file.name, use_column_width=True)
-        
-        chemin_sauvegarde = sauvegarder_image(uploaded_file)
-        
-        with st.spinner("Analyse en cours..."):
-            time.sleep(0.5)
-            resultat = diagnostiquer_image(chemin_sauvegarde, modele, scaler, type_modele)
-        
-        with col_result:
-            st.subheader("Résultat du Diagnostic")
-            
+
+        st.markdown("---")
+        st.markdown("### Infos")
+        st.write("- Les photos s'affichent à droite")
+        st.write("- Le diagnostic se lance automatiquement après upload")
+        st.write("- Si aucun modèle n'est chargé, un seuil simple est utilisé")
+
+    col_main_left, col_main_right = st.columns([1.1, 1.6], gap="large")
+
+    with col_main_left:
+        st.markdown('<div class="simple-card">', unsafe_allow_html=True)
+        st.subheader("Résultat")
+
+        if uploaded_file is None:
+            st.info("Uploade une image dans le sidebar pour lancer l'analyse.")
+        else:
+            image_pil = Image.open(uploaded_file)
+            st.image(image_pil, caption=uploaded_file.name, use_container_width=True)
+
+            chemin_sauvegarde = sauvegarder_image(uploaded_file)
+
+            with st.spinner("Analyse en cours..."):
+                time.sleep(0.5)
+                resultat = diagnostiquer_image(chemin_sauvegarde, modele, scaler, type_modele)
+
             if "erreur" in resultat:
                 st.error(f"Erreur lors de l'analyse : {resultat['erreur']}")
             else:
                 if resultat["prediction"] == 1:
-                    st.error(f"🔴 **{resultat['diagnostic']}**")
+                    st.error(f"🔴 {resultat['diagnostic']}")
                 else:
-                    st.success(f"🟢 **{resultat['diagnostic']}**")
-                
+                    st.success(f"🟢 {resultat['diagnostic']}")
+
                 confiance_display = resultat["confiance"] if resultat["confiance"] is not None else 0.0
                 st.markdown(f"**Confiance :** {confiance_display:.2%}")
                 st.markdown(f"**Modèle :** {resultat['type_modele']}")
-                
                 st.markdown("---")
-                st.markdown("**Caractéristiques extraites :**")
+                st.markdown("**Caractéristiques extraites**")
                 st.write(f"- Pourcentage de rouille (X₁) : **{resultat['pct_rouille']:.2f}%**")
                 st.write(f"- Rugosité (X₂) : **{resultat['rugosite']:.4f}**")
                 st.write(f"- Excentricité (X₃) : **{resultat['excentricite']:.4f}**")
-                
                 auto_label = "Malade" if resultat["prediction"] == 1 else "Saine"
-                st.markdown(f"*Diagnostic effectué le {resultat['timestamp']} | Label auto : {auto_label}*")
-    
-    # =========================================================================
-    # SECTION 2 : GALERIE D'HISTORIQUE
-    # =========================================================================
-    st.markdown("---")
-    st.header("📸 Galerie d'Historique des Analyses")
-    
-    dossier_uploads = "uploads"
-    if os.path.exists(dossier_uploads):
-        fichiers_images = sorted(
-            [f for f in os.listdir(dossier_uploads)
-             if Path(f).suffix.lower() in {".png", ".jpg", ".jpeg"}],
-            reverse=True
-        )
-        
-        if fichiers_images:
-            st.markdown(f"**{len(fichiers_images)} image(s) analysée(s) au total.**")
-            
-            n_colonnes = 4
-            for i in range(0, len(fichiers_images), n_colonnes):
-                cols = st.columns(n_colonnes)
-                for j, nom_fichier in enumerate(fichiers_images[i:i + n_colonnes]):
-                    chemin = os.path.join(dossier_uploads, nom_fichier)
-                    
-                    with cols[j]:
-                        try:
-                            img = Image.open(chemin)
-                            st.image(img, use_column_width=True)
-                            
-                            resultat = diagnostiquer_image(chemin, modele, scaler, type_modele)
-                            
-                            if "erreur" not in resultat:
-                                if resultat["prediction"] == 1:
-                                    st.markdown(
-                                        f"<p class='diagnostic-malade'>🔴 {resultat['diagnostic']}</p>",
-                                        unsafe_allow_html=True
-                                    )
+                st.caption(f"Diagnostic effectué le {resultat['timestamp']} | Label auto : {auto_label}")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    with col_main_right:
+        st.markdown('<div class="simple-card">', unsafe_allow_html=True)
+        st.subheader("Galerie d'historique")
+
+        dossier_uploads = "uploads"
+        if os.path.exists(dossier_uploads):
+            fichiers_images = sorted(
+                [f for f in os.listdir(dossier_uploads)
+                 if Path(f).suffix.lower() in {".png", ".jpg", ".jpeg"}],
+                reverse=True
+            )
+
+            if fichiers_images:
+                st.caption(f"{len(fichiers_images)} image(s) analysée(s) au total.")
+
+                n_colonnes = 2
+                for i in range(0, len(fichiers_images), n_colonnes):
+                    cols = st.columns(n_colonnes)
+                    for j, nom_fichier in enumerate(fichiers_images[i:i + n_colonnes]):
+                        chemin = os.path.join(dossier_uploads, nom_fichier)
+
+                        with cols[j]:
+                            try:
+                                img = Image.open(chemin)
+                                st.image(img, use_container_width=True)
+
+                                resultat = diagnostiquer_image(chemin, modele, scaler, type_modele)
+
+                                if "erreur" not in resultat:
+                                    if resultat["prediction"] == 1:
+                                        st.markdown(
+                                            f"<p class='diagnostic-malade'>🔴 {resultat['diagnostic']}</p>",
+                                            unsafe_allow_html=True
+                                        )
+                                    else:
+                                        st.markdown(
+                                            f"<p class='diagnostic-sain'>🟢 {resultat['diagnostic']}</p>",
+                                            unsafe_allow_html=True
+                                        )
+                                    st.caption(f"{resultat['timestamp']}")
                                 else:
-                                    st.markdown(
-                                        f"<p class='diagnostic-sain'>🟢 {resultat['diagnostic']}</p>",
-                                        unsafe_allow_html=True
-                                    )
-                                st.caption(f"{resultat['timestamp']}")
-                            else:
-                                st.caption("Erreur d'analyse")
-                        except Exception as e:
-                            st.caption(f"Erreur : {e}")
+                                    st.caption("Erreur d'analyse")
+                            except Exception as e:
+                                st.caption(f"Erreur : {e}")
+            else:
+                st.info("Aucune image analysée pour le moment. Uploade une image dans le sidebar.")
         else:
-            st.info("Aucune image analysée pour le moment. Uploadez une image ci-dessus.")
-    else:
-        st.info("Le dossier d'historique n'existe pas encore. Uploadez une image pour commencer.")
+            st.info("Le dossier d'historique n'existe pas encore.")
+        st.markdown('</div>', unsafe_allow_html=True)
 
 
 if __name__ == "__main__":

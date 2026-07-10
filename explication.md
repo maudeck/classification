@@ -134,3 +134,183 @@ Ce seuil peut être ajusté dans `app.py` ligne 180 selon les observations.
 ## 7. Sauvegarde automatique dans le dataset
 
 Dans `app.py`, la fonction `auto_etiqueter_et_sauvegarder` (supprimée pour simplifier, mais logique conservée dans le diagnostic automatique) permettait d'ajouter une image directement au bon dossier (`dataset/saines/` ou `dataset/malades/`) selon la prédiction du système. Cela peut être réactivé si nécessaire pour enrichir le dataset.
+
+---
+
+## 8. Détail des calculs et logique de décision
+
+Cette partie résume exactement comment le programme transforme une image en diagnostic.
+
+### Étape 1 : extraction des 3 valeurs numériques
+
+Chaque image est convertie en trois mesures :
+
+1. `pct_rouille`
+2. `rugosite`
+3. `excentricite`
+
+Ces 3 nombres forment le vecteur d'entrée du modèle :
+
+```python
+X = [[pct_rouille, rugosite, excentricite]]
+```
+
+### Étape 2 : calcul du pourcentage de rouille
+
+Le code travaille en espace HSV pour mieux repérer les couleurs.
+
+La logique est :
+
+```python
+masque_rouille = zones_orange_jaune_detectees
+masque_vert = zones_verts_detectees
+masque_feuille = masque_vert OR masque_rouille
+
+pct_rouille = (pixels_rouille / pixels_totaux_feuille) * 100
+```
+
+Interprétation :
+- `pixels_rouille` = nombre de pixels classés comme rouille
+- `pixels_totaux_feuille` = nombre total de pixels appartenant à la feuille
+- le résultat est un pourcentage entre `0` et `100`
+
+Si aucune feuille n'est détectée, le code retourne `0.0` pour éviter une division par zéro.
+
+### Étape 3 : calcul de la rugosité
+
+La rugosité mesure la texture de l’image.
+
+Le code :
+
+1. convertit l’image en niveaux de gris
+2. applique un léger flou gaussien
+3. calcule les gradients Sobel en X et en Y
+4. combine les deux gradients pour obtenir une magnitude
+5. prend la variance de cette magnitude
+
+Formule simplifiée :
+
+```python
+magnitude = sqrt(sobel_x^2 + sobel_y^2)
+rugosite = variance(magnitude)
+```
+
+Plus la surface est irrégulière, plus la rugosité est élevée.
+
+### Étape 4 : calcul de l’excentricité
+
+L’excentricité décrit la forme générale de la feuille.
+
+Le code :
+
+1. récupère le plus grand contour détecté
+2. calcule ses moments
+3. en déduit deux valeurs propres `lambda1` et `lambda2`
+4. calcule :
+
+```python
+excentricite = sqrt(1 - (lambda2 / lambda1))
+```
+
+Interprétation :
+- proche de `0` : forme plutôt ronde / compacte
+- proche de `1` : forme plus allongée
+
+### Étape 5 : normalisation éventuelle
+
+Avant la prédiction, le vecteur peut être transformé par un `StandardScaler` :
+
+```python
+X_scaled = scaler.transform(X)
+```
+
+Cette étape centre et réduit les valeurs pour éviter qu’une feature domine les autres à cause de son échelle.
+
+### Étape 6 : décision finale du modèle
+
+Il y a 2 cas.
+
+#### Cas A : aucun modèle chargé
+
+Le système utilise une règle simple :
+
+```python
+if pct_rouille > 3.0:
+  y_pred = 1
+else:
+  y_pred = 0
+```
+
+Donc :
+- `0` = saine
+- `1` = malade
+
+La confiance est calculée à partir du pourcentage de rouille :
+
+```python
+confiance = min(pct_rouille / 10.0, 1.0)
+```
+
+ou, si la feuille est jugée saine :
+
+```python
+confiance = 1.0 - (pct_rouille / 10.0)
+```
+
+#### Cas B : un modèle entraîné est chargé
+
+Le code appelle :
+
+```python
+y_pred = modele.predict(X_scaled)[0]
+```
+
+Ensuite :
+- si c'est un modèle Scikit-Learn, la confiance peut venir de `predict_proba()`
+- si c'est un modèle From Scratch, la confiance est estimée par le vote des arbres
+
+### Étape 7 : logique interne de l’arbre From Scratch
+
+Dans `models.py`, l’arbre cherche le meilleur seuil de séparation.
+
+#### Pureté d’un nœud
+
+La fonction `purete_noeud(y)` calcule :
+
+```python
+P(t) = max(n0, n1) / N
+```
+
+avec :
+- `n0` = nombre d’échantillons de classe 0
+- `n1` = nombre d’échantillons de classe 1
+- `N` = nombre total d’échantillons dans le nœud
+
+#### Qualité d’un split
+
+Pour un seuil donné, le code sépare les données en deux groupes : gauche et droite.
+
+Puis il calcule la pureté pondérée :
+
+```python
+P_split = (|G|/N) * P(G) + (|D|/N) * P(D)
+```
+
+avec :
+- `G` = groupe gauche
+- `D` = groupe droit
+- `P(G)` = pureté du groupe gauche
+- `P(D)` = pureté du groupe droit
+
+Le meilleur split est celui qui maximise cette valeur.
+
+### Résumé ultra simple
+
+Le calcul suit toujours la même logique :
+
+1. lire l’image
+2. extraire 3 chiffres
+3. éventuellement normaliser ces chiffres
+4. envoyer ces chiffres au modèle
+5. obtenir `0` ou `1`
+6. afficher le diagnostic avec une confiance
