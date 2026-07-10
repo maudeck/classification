@@ -29,9 +29,25 @@ st.set_page_config(
     layout="wide"
 )
 
-# CSS pour la galerie
+# CSS global (galerie + sidebar upload)
 st.markdown("""
 <style>
+    section[data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #f5f9f6 0%, #eef5ef 100%);
+        border-right: 1px solid #d9e4db;
+    }
+    section[data-testid="stSidebar"] .upload-card {
+        background: #ffffff;
+        border: 1px solid #d8e3da;
+        border-radius: 10px;
+        padding: 12px;
+        margin-bottom: 12px;
+    }
+    section[data-testid="stSidebar"] .upload-help {
+        color: #2f4f3b;
+        font-size: 13px;
+        margin-bottom: 8px;
+    }
     .galerie-image {
         border-radius: 10px;
         border: 2px solid #ddd;
@@ -152,7 +168,7 @@ def diagnostiquer_image(image_path, modele, scaler, type_modele):
         X = np.array([[
             caracteristiques["pct_rouille"],
             caracteristiques["rugosite"],
-            caracteristiques["excentricite"]
+            caracteristiques["densite_taches_centre_bords"]
         ]])
         
         if scaler is not None:
@@ -190,7 +206,7 @@ def diagnostiquer_image(image_path, modele, scaler, type_modele):
         return {
             "pct_rouille": caracteristiques["pct_rouille"],
             "rugosite": caracteristiques["rugosite"],
-            "excentricite": caracteristiques["excentricite"],
+            "densite_taches_centre_bords": caracteristiques["densite_taches_centre_bords"],
             "prediction": y_pred,
             "diagnostic": label_diagnostic,
             "confiance": confiance,
@@ -214,112 +230,107 @@ def main():
     """
     Interface Streamlit principale.
     """
-    st.title("🌽 Diagnostic de la Rouille Polysora sur Maïs")
-    st.markdown("---")
-    
-    col_info1, col_info2, col_info3 = st.columns(3)
-    with col_info1:
-        st.metric("Type de culture", "Maïs", delta=None)
-    with col_info2:
-        st.metric("Maladie ciblée", "Rouille Polysora", delta=None)
-    with col_info3:
-        st.metric("Localisation", "Madagascar", delta=None)
+    st.title(" Diagnostic de la Rouille Polysora sur Maïs")
     
     st.markdown("---")
     
     modele, scaler, type_modele = charger_modele_et_scaler()
-    
-    if modele is None:
-        st.warning("Aucun modèle entraîné trouvé. L'application utilise un diagnostic automatique basé sur le pourcentage de rouille.")
-    else:
-        st.success(f"Modèle chargé avec succès ({type_modele})")
-    
-    # =========================================================================
-    # SECTION 1 : UPLOAD ET DIAGNOSTIC AUTOMATIQUE
-    # =========================================================================
-    st.header("📤 Upload et Diagnostic d'Image")
-    
-    col_info, col_upload = st.columns([2, 1])
-    with col_info:
-        st.info("Uploadez une feuille de maïs : le code détermine automatiquement si elle est saine ou malade.")
-    with col_upload:
-        uploaded_file = st.file_uploader(
-            "Image de feuille de maïs",
-            type=["png", "jpg", "jpeg"],
-            help="Sélectionnez une photo de feuille de maïs",
-            key="diagnostic_uploader"
-        )
-    
-    if uploaded_file is not None:
-        col_img, col_result = st.columns([1, 1])
-        
-        image_pil = Image.open(uploaded_file)
-        image_cv = cv2.cvtColor(np.array(image_pil), cv2.COLOR_RGB2BGR)
-        
-        with col_img:
-            st.subheader("Image chargée")
-            st.image(image_pil, caption=uploaded_file.name, use_column_width=True)
-        
-        chemin_sauvegarde = sauvegarder_image(uploaded_file)
-        
-        with st.spinner("Analyse en cours..."):
-            time.sleep(0.5)
-            resultat = diagnostiquer_image(chemin_sauvegarde, modele, scaler, type_modele)
-        
-        with col_result:
-            st.subheader("Résultat du Diagnostic")
-            
-            if "erreur" in resultat:
-                st.error(f"Erreur lors de l'analyse : {resultat['erreur']}")
-            else:
-                if resultat["prediction"] == 1:
-                    st.error(f"🔴 **{resultat['diagnostic']}**")
-                else:
-                    st.success(f"🟢 **{resultat['diagnostic']}**")
-                
-                confiance_display = resultat["confiance"] if resultat["confiance"] is not None else 0.0
-                st.markdown(f"**Confiance :** {confiance_display:.2%}")
-                st.markdown(f"**Modèle :** {resultat['type_modele']}")
-                
-                st.markdown("---")
-                st.markdown("**Caractéristiques extraites :**")
-                st.write(f"- Pourcentage de rouille (X₁) : **{resultat['pct_rouille']:.2f}%**")
-                st.write(f"- Rugosité (X₂) : **{resultat['rugosite']:.4f}**")
-                st.write(f"- Excentricité (X₃) : **{resultat['excentricite']:.4f}**")
-                
-                auto_label = "Malade" if resultat["prediction"] == 1 else "Saine"
-                st.markdown(f"*Diagnostic effectué le {resultat['timestamp']} | Label auto : {auto_label}*")
-    
-    # =========================================================================
-    # SECTION 2 : GALERIE D'HISTORIQUE
-    # =========================================================================
-    st.markdown("---")
-    st.header("📸 Galerie d'Historique des Analyses")
-    
+
+    st.sidebar.markdown("## Upload")
+    st.sidebar.markdown(
+        "<div class='upload-card'><div class='upload-help'>"
+        "Sélectionnez une photo de feuille de maïs pour lancer l'analyse."
+        "</div></div>",
+        unsafe_allow_html=True
+    )
+    uploaded_file = st.sidebar.file_uploader(
+        "Image de feuille de maïs",
+        type=["png", "jpg", "jpeg"],
+        help="Formats acceptés : PNG, JPG, JPEG",
+        key="diagnostic_uploader"
+    )
+
     dossier_uploads = "uploads"
+    fichiers_images = []
     if os.path.exists(dossier_uploads):
         fichiers_images = sorted(
             [f for f in os.listdir(dossier_uploads)
              if Path(f).suffix.lower() in {".png", ".jpg", ".jpeg"}],
             reverse=True
         )
-        
+
+    st.sidebar.markdown("##  Historique")
+    st.sidebar.caption(f"Images analysées : {len(fichiers_images)}")
+    
+    if modele is None:
+        st.warning("Aucun modèle entraîné trouvé. L'application utilise un diagnostic automatique basé sur le pourcentage de rouille.")
+    else:
+        st.success(f"Modèle chargé avec succès ({type_modele})")
+    
+    tab_diagnostic, tab_historique = st.tabs([" Diagnostic", "Historique"])
+
+    with tab_diagnostic:
+        st.header(" Upload et Diagnostic d'Image")
+        st.info("Uploadez une feuille de maïs depuis la barre latérale gauche : le code détermine automatiquement si elle est saine ou malade.")
+
+        if uploaded_file is not None:
+            col_img, col_result = st.columns([1, 1])
+
+            image_pil = Image.open(uploaded_file)
+
+            with col_img:
+                st.subheader("Image chargée")
+                st.image(image_pil, caption=uploaded_file.name, width="stretch")
+
+            chemin_sauvegarde = sauvegarder_image(uploaded_file)
+
+            with st.spinner("Analyse en cours..."):
+                time.sleep(0.5)
+                resultat = diagnostiquer_image(chemin_sauvegarde, modele, scaler, type_modele)
+
+            with col_result:
+                st.subheader("Résultat du Diagnostic")
+
+                if "erreur" in resultat:
+                    st.error(f"Erreur lors de l'analyse : {resultat['erreur']}")
+                else:
+                    if resultat["prediction"] == 1:
+                        st.error(f"🔴 **{resultat['diagnostic']}**")
+                    else:
+                        st.success(f"🟢 **{resultat['diagnostic']}**")
+
+                    confiance_display = resultat["confiance"] if resultat["confiance"] is not None else 0.0
+                    st.markdown(f"**Confiance :** {confiance_display:.2%}")
+                    st.markdown(f"**Modèle :** {resultat['type_modele']}")
+
+                    st.markdown("---")
+                    st.markdown("**Caractéristiques extraites :**")
+                    st.write(f"- Pourcentage de rouille (X₁) : **{resultat['pct_rouille']:.2f}%**")
+                    st.write(f"- Rugosité (X₂) : **{resultat['rugosite']:.4f}**")
+                    st.write(f"- Densité taches centre/bords (X₃) : **{resultat['densite_taches_centre_bords']:.4f}**")
+
+                    auto_label = "Malade" if resultat["prediction"] == 1 else "Saine"
+                    st.markdown(f"*Diagnostic effectué le {resultat['timestamp']} | Label auto : {auto_label}*")
+
+    with tab_historique:
+        st.header(" Galerie d'Historique des Analyses")
+
         if fichiers_images:
             st.markdown(f"**{len(fichiers_images)} image(s) analysée(s) au total.**")
-            
+
             n_colonnes = 4
             for i in range(0, len(fichiers_images), n_colonnes):
                 cols = st.columns(n_colonnes)
                 for j, nom_fichier in enumerate(fichiers_images[i:i + n_colonnes]):
                     chemin = os.path.join(dossier_uploads, nom_fichier)
-                    
+
                     with cols[j]:
                         try:
                             img = Image.open(chemin)
-                            st.image(img, use_column_width=True)
-                            
+                            st.image(img, width="stretch")
+
                             resultat = diagnostiquer_image(chemin, modele, scaler, type_modele)
-                            
+
                             if "erreur" not in resultat:
                                 if resultat["prediction"] == 1:
                                     st.markdown(
@@ -338,8 +349,6 @@ def main():
                             st.caption(f"Erreur : {e}")
         else:
             st.info("Aucune image analysée pour le moment. Uploadez une image ci-dessus.")
-    else:
-        st.info("Le dossier d'historique n'existe pas encore. Uploadez une image pour commencer.")
 
 
 if __name__ == "__main__":

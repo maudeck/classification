@@ -24,7 +24,8 @@ def extraire_caracteristiques(image_path, label_malade):
     Returns:
     --------
     dict
-        Dictionnaire contenant ID_Image, pct_rouille, rugosite, excentricite, label_malade
+        Dictionnaire contenant ID_Image, pct_rouille, rugosite,
+        densite_taches_centre_bords, label_malade
     """
     image = cv2.imread(image_path)
     if image is None:
@@ -67,37 +68,57 @@ def extraire_caracteristiques(image_path, label_malade):
     rugosite = float(np.var(magnitude))
     
     # =========================================================================
-    # X3 : Excentricité (contours de la feuille)
+    # X3 : Densité des taches par zone (centre vs bords)
     # =========================================================================
-    contours, _ = cv2.findContours(masque_feuille, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-    
-    excentricite = 0.0
-    if contours:
-        plus_grand_contour = max(contours, key=cv2.contourArea)
-        aire = cv2.contourArea(plus_grand_contour)
-        
-        if aire > 100:
-            M = cv2.moments(plus_grand_contour)
-            if M["m00"] != 0:
-                cx = int(M["m10"] / M["m00"])
-                cy = int(M["m01"] / M["m00"])
-                mu20 = M["mu20"] / M["m00"]
-                mu02 = M["mu02"] / M["m00"]
-                mu11 = M["mu11"] / M["m00"]
-                
-                lambda1 = 0.5 * (mu20 + mu02 + np.sqrt((mu20 - mu02)**2 + 4 * mu11**2))
-                lambda2 = 0.5 * (mu20 + mu02 - np.sqrt((mu20 - mu02)**2 + 4 * mu11**2))
-                
-                if lambda2 > 1e-10:
-                    excentricite = float(np.sqrt(1 - (lambda2 / lambda1)))
-                else:
-                    excentricite = 0.0
+    densite_taches_centre_bords = 0.0
+    # On récupère toutes les coordonnées de pixels appartenant à la feuille.
+    coords_feuille = np.where(masque_feuille > 0)
+
+    # S'il y a au moins un pixel feuille, on construit les zones centre et bords.
+    if coords_feuille[0].size > 0:
+        # Boîte englobante minimale de la feuille (xmin, xmax, ymin, ymax).
+        y_min, y_max = int(np.min(coords_feuille[0])), int(np.max(coords_feuille[0]))
+        x_min, x_max = int(np.min(coords_feuille[1])), int(np.max(coords_feuille[1]))
+
+        h_bbox = y_max - y_min + 1
+        w_bbox = x_max - x_min + 1
+
+        if h_bbox > 2 and w_bbox > 2:
+            # Marge de 20% : l'intérieur devient la zone centre,
+            # le reste de la feuille devient la zone bords.
+            marge_y = max(1, int(0.2 * h_bbox))
+            marge_x = max(1, int(0.2 * w_bbox))
+
+            masque_centre = np.zeros_like(masque_feuille, dtype=np.uint8)
+            masque_centre[y_min + marge_y:y_max - marge_y + 1, x_min + marge_x:x_max - marge_x + 1] = 255
+
+            # Zone centre limitée à la feuille réelle.
+            zone_centre = cv2.bitwise_and(masque_centre, masque_feuille)
+            # Zone bords = feuille - centre.
+            zone_bords = cv2.bitwise_and(cv2.bitwise_not(masque_centre), masque_feuille)
+
+            # Aires utiles (nombre de pixels feuille dans chaque zone).
+            aire_centre = float(np.sum(zone_centre > 0))
+            aire_bords = float(np.sum(zone_bords > 0))
+
+            # Pixels de rouille présents dans chaque zone.
+            rouille_centre = float(np.sum((masque_rouille > 0) & (zone_centre > 0)))
+            rouille_bords = float(np.sum((masque_rouille > 0) & (zone_bords > 0)))
+
+            if aire_centre > 0 and aire_bords > 0:
+                # Densité = proportion de rouille dans la zone.
+                densite_centre = rouille_centre / aire_centre
+                densite_bords = rouille_bords / aire_bords
+                # Feature finale: ratio centre/bords.
+                # > 1 : rouille plus concentrée au centre
+                # < 1 : rouille plus concentrée en bordure
+                densite_taches_centre_bords = densite_centre / (densite_bords + 1e-10)
     
     return {
         "ID_Image": image_id,
         "pct_rouille": round(pct_rouille, 4),
         "rugosite": round(rugosite, 4),
-        "excentricite": round(excentricite, 4),
+        "densite_taches_centre_bords": round(densite_taches_centre_bords, 4),
         "label_malade": label_malade
     }
 
@@ -114,7 +135,8 @@ def parcourir_dataset(dossier_dataset="dataset"):
     Returns:
     --------
     pd.DataFrame
-        DataFrame avec colonnes : ID_Image, pct_rouille, rugosite, excentricite, label_malade
+        DataFrame avec colonnes : ID_Image, pct_rouille, rugosite,
+        densite_taches_centre_bords, label_malade
     """
     dossiers = {
         0: os.path.join(dossier_dataset, "saines"),

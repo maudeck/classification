@@ -44,7 +44,7 @@ Le système analyse chaque image en extrayant **3 caractéristiquesnumériques**
 
 1. **Pourcentage de rouille (`pct_rouille`)** : proportion de pixels jaunes/orangés (couleur de la rouille) par rapport à la surface totale de la feuille.
 2. **Rugosité (`rugosite`)** : variance du gradient Sobel (mesure la texture / aspérités de la feuille).
-3. **Excentricité (`excentricite`)** : mesure l'écartement des axes principaux du contour de la feuille (0 = cercle parfait, 1 = très allongé).
+3. **Densité des taches par zone (`densite_taches_centre_bords`)** : ratio entre la densité de rouille au centre de la feuille et celle sur les bords.
 
 ### Sans modèle pré-entraîné (diagnostic automatique)
 

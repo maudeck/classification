@@ -27,6 +27,7 @@ FICHIER_MEILLEUR_MODELE = "meilleur_modele.pkl"
 FICHIER_SCALER = "scaler.pkl"
 TEST_SIZE = 0.2
 RANDOM_STATE = 42
+COLONNES_FEATURES = ["pct_rouille", "rugosite", "densite_taches_centre_bords"]
 
 
 # =============================================================================
@@ -82,6 +83,12 @@ def main():
     if Path(FICHIER_CARACTERISTIQUES).exists():
         df = pd.read_csv(FICHIER_CARACTERISTIQUES)
         print(f"Données chargées depuis '{FICHIER_CARACTERISTIQUES}' ({len(df)} échantillons).")
+
+        if not all(col in df.columns for col in COLONNES_FEATURES):
+            print("Colonnes de features obsolètes détectées. Ré-extraction depuis les images...")
+            df = parcourir_dataset("dataset")
+            df.to_csv(FICHIER_CARACTERISTIQUES, index=False)
+            print(f"Données ré-extraites et sauvegardées dans '{FICHIER_CARACTERISTIQUES}'.")
     else:
         print("Fichier de caractéristiques non trouvé. Extraction depuis les images...")
         df = parcourir_dataset("dataset")
@@ -96,7 +103,7 @@ def main():
     # =========================================================================
     # 2. PRÉPARATION DES DONNÉES
     # =========================================================================
-    X = df[["pct_rouille", "rugosite", "excentricite"]].values
+    X = df[COLONNES_FEATURES].values
     y = df["label_malade"].values.astype(int)
     
     X_train, X_test, y_train, y_test = train_test_split(
